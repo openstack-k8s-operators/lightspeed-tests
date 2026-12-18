@@ -17,14 +17,57 @@ Or install the standalone command directly from GitHub:
 uv tool install --python 3.12 git+https://github.com/openstack-k8s-operators/lightspeed-tests.git
 ```
 
-The package includes the tests and their default configuration. Once installed,
+The package includes the tests. Once installed,
 `lightspeed-tests` works from any directory. `lightspeed-test` is also available
 as an alias.
 
 ## Configuration
 
-The tests load the default config from `src/rhos_lightspeed_tests/lib/default.yaml`.
-Configure the service through environment variables:
+Run `lightspeed-tests` with the built-in settings, or use `--config` to
+override individual settings for a deployment. Relative paths start in the
+current directory. For example, save this as `lightspeed-tests-config.yaml`:
+
+```yaml
+rhos_lightspeed:
+  base_url: https://lightspeed.example.org
+  verify_tls: true
+```
+
+```bash
+lightspeed-tests --config lightspeed-tests-config.yaml
+lightspeed-tests --config lightspeed-tests-config.yaml -k query_returns_response
+```
+
+The command uses the following [defaults](src/rhos_lightspeed_tests/lib/config.py)
+for settings omitted from the YAML. The file must contain a mapping.
+Missing files, unknown keys and invalid values stop the run before pytest
+collects tests. Use an HTTP(S) origin for `base_url`, a path starting with
+`/` for `api_prefix`, a YAML boolean for `verify_tls`, and a nonempty
+`default_question`. Timeouts are positive numbers of seconds. Lightspeed
+and OpenShift timeouts must be integers.
+
+| Section | Setting | Default |
+| --- | --- | --- |
+| `rhos_lightspeed` | `base_url` | `https://lightspeed-app-server:8443` |
+| `rhos_lightspeed` | `api_prefix`, `timeout`, `verify_tls` | `/v1`, `30`, `false` |
+| `rhos_lightspeed` | `namespace` | `openstack-lightspeed` |
+| `rhos_lightspeed.lightspeed_stack` | `container` | `lightspeed-service-api` |
+| `rhos_lightspeed.lightspeed_stack` | `label_selector` | `app.kubernetes.io/component=app-server,app.kubernetes.io/managed-by=openstack-lightspeed-operator` |
+| `query` | `default_question` | `What is OpenStack?` |
+| `goose` | `model` | Empty |
+| `prometheus` | `url` (HTTP or HTTPS), `ca_cert_path` | Empty |
+| `prometheus` | `api_timeout`, `scrape_timeout` | `10`, `120` |
+| `openshift` | `service_account_token_path` | `/var/run/secrets/kubernetes.io/serviceaccount/token` |
+| `openshift` | `api_server_ca_cert_path` | `/var/run/secrets/kubernetes.io/serviceaccount/ca.crt` |
+| `openshift` | `kubeconfig_path`, `timeout` | Empty, `300` |
+| `openstack_assistant_pod` | `namespace`, `name` | `openstack`, `openstack-assistant` |
+
+### Environment overrides
+
+Supported environment variables take precedence over the YAML and the built-in
+defaults. For example, if the file points to staging and `RHOS_LIGHTSPEED_URL`
+points to the lab, the tests use the lab.
+Supply the bearer token only through `RHOS_LIGHTSPEED_TOKEN`. For example:
 
 ```bash
 export RHOS_LIGHTSPEED_URL="https://localhost:8443"
@@ -32,10 +75,15 @@ export RHOS_LIGHTSPEED_TOKEN="<Lightspeed bearer token>"
 export RHOS_LIGHTSPEED_MODEL="<same value as Goose LIGHTSPEED_MODEL>"
 ```
 
-`RHOS_LIGHTSPEED_URL` and `RHOS_LIGHTSPEED_MODEL` can override the URL and model
-from the default config. Use a service origin without `/v1`. With the test-operator
-playbook, supply `lightspeed_model`. For Goose API tests, set the model to the Goose
+`RHOS_LIGHTSPEED_URL` overrides `rhos_lightspeed.base_url` and
+`RHOS_LIGHTSPEED_MODEL` overrides `goose.model`. With the test-operator playbook,
+supply `lightspeed_model`. For Goose API tests, set the model to the Goose
 container's `LIGHTSPEED_MODEL` value.
+
+For `prometheus`, `openshift` and `openstack_assistant_pod`, use
+`RHOS_LIGHTSPEED_<SECTION>_<FIELD>` in uppercase, for example
+`RHOS_LIGHTSPEED_PROMETHEUS_SCRAPE_TIMEOUT`. See the Assistant example below
+for namespace and stack overrides.
 
 If you run the tests outside of OpenShift, you need to have a running port forward
 for the `lightspeed-app-server` service. For example:
@@ -174,8 +222,7 @@ rhos-lightspeed-tests/
 │   ├── lib/                         # Shared test library
 │   │   ├── acp.py                   # OpenStack Assistant ACP client
 │   │   ├── client.py                # API client (query, health)
-│   │   ├── config.py                # Loads defaults and environment overrides
-│   │   ├── default.yaml             # Bundled default configuration
+│   │   ├── config.py                # Validates YAML and applies environment overrides
 │   │   └── openshift.py             # OpenShift cluster access helpers
 │   ├── lightspeed_tests/            # Service-facing test suite
 │   │   ├── conftest.py              # Shared fixtures (config, client)
